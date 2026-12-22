@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+node_modules/
+pgdata/
+.DS_Store
+docs/Tech_Stack.docx
+docs/Tech_Stack.pdf

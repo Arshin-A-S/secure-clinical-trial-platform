@@ -1,0 +1,69 @@
+services:
+  waf:
+    image: owasp/modsecurity-crs:4.25.2-nginx-alpine-202612200312-lts
+    container_name: trial-waf
+    ports:
+      - "8080:8080"
+    environment:
+      BACKEND: "http://api:8000"
+      PARANOIA: "1"
+      ANOMALY_INBOUND: "5"
+      ANOMALY_OUTBOUND: "4"
+      MODSEC_REQ_BODY_LIMIT: "1048576"
+    depends_on:
+      - api
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - public-net
+    restart: unless-stopped
+
+  api:
+    build: ./backend
+    container_name: trial-api
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - public-net
+      - private-net
+    restart: unless-stopped
+
+  db:
+    image: postgres:18-alpine
+    container_name: trial-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - private-net
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+
+networks:
+  public-net:
+  private-net:
+    internal: true
