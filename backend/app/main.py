@@ -144,6 +144,7 @@ def register(request: Request, body: RegisterRequest):
 @limiter.limit("5/minute")
 def login(request: Request, body: LoginRequest):
     ip = get_remote_address(request)
+    auth_failed = False
     with engine.begin() as conn:
         row = conn.execute(
             text("SELECT id, password_hash, role FROM users WHERE email = :email"),
@@ -158,13 +159,17 @@ def login(request: Request, body: LoginRequest):
                 source_ip=ip,
                 details={"email": body.email.lower()},
             )
-            raise HTTPException(status_code=401, detail="Invalid credentials")
+            auth_failed = True
+        else:
+            user_id, _, role = str(row[0]), row[1], row[2]
+            write_audit_log(conn, action="LOGIN_SUCCESS", actor_id=user_id, actor_role=role, source_ip=ip)
 
-        user_id, _, role = str(row[0]), row[1], row[2]
-        write_audit_log(conn, action="LOGIN_SUCCESS", actor_id=user_id, actor_role=role, source_ip=ip)
+    if auth_failed:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
 
     token = create_access_token(user_id=user_id, role=role)
     return {"access_token": token, "token_type": "bearer", "role": role}
+
 
 
 @app.post("/submissions", status_code=201)
@@ -215,6 +220,7 @@ def get_submission(
     user: dict = Depends(require_role("DOCTOR")),
 ):
     """Doctor-only read with BOLA check: doctors can only access their own records."""
+    bola_blocked = False
     with engine.begin() as conn:
         row = conn.execute(
             text(
@@ -236,18 +242,23 @@ def get_submission(
                 resource_id=submission_id,
                 source_ip=get_remote_address(request),
             )
-            raise HTTPException(status_code=403, detail="Not authorized to access this submission")
+            bola_blocked = True
+        else:
+            notes = decrypt_note(bytes(row[6]))
+            result = {
+                "id": str(row[0]),
+                "subject_code": row[2],
+                "dosage_mg": row[3],
+                "adverse_event": row[4],
+                "severity": row[5],
+                "notes": notes,
+                "created_at": row[7].isoformat(),
+            }
 
-        notes = decrypt_note(bytes(row[6]))
-        return {
-            "id": str(row[0]),
-            "subject_code": row[2],
-            "dosage_mg": row[3],
-            "adverse_event": row[4],
-            "severity": row[5],
-            "notes": notes,
-            "created_at": row[7].isoformat(),
-        }
+    if bola_blocked:
+        raise HTTPException(status_code=403, detail="Not authorized to access this submission")
+
+    return result
 
 
 @app.get("/sponsor/submissions")
