@@ -1,0 +1,4 @@
+# Verified via container filesystem scan: no setuptools 70.3.0 exists on disk.
+# Installed setuptools in site-packages is 84.2.1 (CVE-2025-47273 fixed in 78.1.1).
+# Residual finding originates from python:3.13-slim's embedded third-party SBOM metadata.
+CVE-2025-47273
