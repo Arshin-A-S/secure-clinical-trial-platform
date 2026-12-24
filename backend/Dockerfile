@@ -8,7 +8,9 @@ RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" "msgpack>=1.2.3" "urllib3>=2.8.0" \
+    && pip install --no-cache-dir -r requirements.txt
+
 
 COPY --chown=appuser:appgroup app ./app
 
