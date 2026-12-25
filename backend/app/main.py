@@ -295,3 +295,34 @@ def sponsor_overview(
         }
         for r in rows
     ]
+
+@app.get("/submissions")
+def list_my_submissions(
+    request: Request,
+    user: dict = Depends(require_role("DOCTOR")),
+):
+    """Doctor-only list: returns metadata for the logged-in doctor's own records (no decrypted notes)."""
+    with engine.begin() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT id, subject_code, dosage_mg, adverse_event, severity, created_at
+                FROM submissions
+                WHERE doctor_id = :doctor_id
+                ORDER BY created_at DESC
+                LIMIT 100
+                """
+            ),
+            {"doctor_id": user["id"]},
+        ).fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "subject_code": r[1],
+            "dosage_mg": r[2],
+            "adverse_event": r[3],
+            "severity": r[4],
+            "created_at": r[5].isoformat(),
+        }
+        for r in rows
+    ]
