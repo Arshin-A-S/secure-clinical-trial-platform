@@ -326,3 +326,45 @@ def list_my_submissions(
         }
         for r in rows
     ]
+
+@app.get("/audit/verify")
+def verify_audit_chain(user: dict = Depends(require_role("ADMIN"))):
+    """Recompute every prev_hash -> entry_hash link in audit_logs."""
+    genesis = "0" * 64
+    with engine.begin() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT id, actor_id, actor_role, action, resource_id, source_ip, details, prev_hash, entry_hash
+                FROM audit_logs
+                ORDER BY id ASC
+                """
+            )
+        ).fetchall()
+
+    expected_prev = genesis
+    for idx, r in enumerate(rows, start=1):
+        row_id, actor_id, actor_role, action, resource_id, source_ip, details, prev_hash, entry_hash = r
+        if prev_hash != expected_prev:
+            return {
+                "valid": False,
+                "checked": idx,
+                "broken_id": int(row_id),
+                "reason": "prev_hash mismatch (chain break)",
+            }
+
+        details_json = json.dumps(details or {}, sort_keys=True)
+        actor_id_val = str(actor_id) if actor_id is not None else None
+        source_ip_val = str(source_ip) if source_ip is not None else None
+        payload_str = f"{prev_hash}|{actor_id_val}|{actor_role}|{action}|{resource_id}|{source_ip_val}|{details_json}"
+        recomputed = hashlib.sha256(payload_str.encode("utf-8")).hexdigest()
+        if recomputed != entry_hash:
+            return {
+                "valid": False,
+                "checked": idx,
+                "broken_id": int(row_id),
+                "reason": "entry_hash mismatch (row tampered)",
+            }
+        expected_prev = entry_hash
+
+    return {"valid": True, "checked": len(rows), "head_hash": expected_prev}
